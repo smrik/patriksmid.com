@@ -5,9 +5,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Exact commit to release through Patrik Approve. Leave empty for checks only."
+        type: string
+        required: false
 
 permissions:
   contents: read
+  statuses: read
 
 concurrency:
   group: portfolio-publish-${{ github.ref }}
@@ -16,6 +22,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,42 +37,25 @@ jobs:
       - name: Stamp tested build
         run: node -e "require('node:fs').writeFileSync('dist/deployment.json', JSON.stringify({sha:process.env.GITHUB_SHA}) + '\n')"
       - name: Check Worker configuration
-        run: npx wrangler deploy --dry-run
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: portfolio-dist
-          path: dist
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    needs: check
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check Cloudflare connection
+        run: npx wrangler versions upload --dry-run
+      - name: Wait for Patrik Approve
+        id: approval
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_sha != ''
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          REQUESTED_SHA: ${{ inputs.release_sha }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo "::error::Cloud publish is not connected. Set the CLOUDFLARE_API_TOKEN secret and CLOUDFLARE_ACCOUNT_ID variable. See https://github.com/smrik/websites."
+          if [ "$REQUESTED_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::The requested commit is no longer on main."
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: portfolio-dist
-          path: dist
-      - name: Publish tested build and verify live commit
+          node ops/approval.mjs
+      - name: Publish and verify the approved build
+        if: steps.approval.outcome == 'success' && steps.approval.outputs.approval != ''
         env:
+          RELEASE_APPROVAL: ${{ steps.approval.outputs.approval }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run deploy

@@ -77,3 +77,40 @@ test('old Keydojo links open the Vim Forge homepage', async () => {
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('location'), 'https://vim.patriksmid.com/');
 });
+
+test('only HEAD on the Keydojo root reads the fixed receipt and returns its revision', async () => {
+  const sha = 'a'.repeat(40);
+  const reads = [];
+  const env = { ASSETS: { fetch: async (request) => {
+    reads.push(request);
+    return Response.json({ sha, extra: 'private' }, { headers: { 'Set-Cookie': 'private=value' } });
+  } } };
+  for (const [path, method] of [['/', 'GET'], ['/practice', 'HEAD'], ['/?path=/hub&sha=forged', 'HEAD']]) {
+    const request = new Request(`https://keydojo.patriksmid.com${path}`, { method, headers: { Cookie: 'personal=value' } });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), 'https://vim.patriksmid.com/');
+    assert.equal(response.headers.get('x-deployment-sha'), path.startsWith('/?') ? sha : null);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.body, null);
+  }
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].method, 'GET');
+  assert.equal(reads[0].url, 'https://patriksmid.com/deployment.json');
+  assert.equal(reads[0].headers.get('cookie'), null);
+});
+
+test('missing or malformed receipts preserve the redirect without a revision', async () => {
+  const request = new Request('https://keydojo.patriksmid.com/', { method: 'HEAD' });
+  for (const fetch of [
+    async () => new Response('broken JSON'),
+    async () => Response.json({ sha: 'a'.repeat(40) }, { status: 404 }),
+    async () => Response.json({ sha: 'bogus' }),
+    async () => { throw new Error('unavailable'); },
+  ]) {
+    const response = await worker.fetch(request, { ASSETS: { fetch } });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), 'https://vim.patriksmid.com/');
+    assert.equal(response.headers.get('x-deployment-sha'), null);
+  }
+});
