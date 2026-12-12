@@ -5,21 +5,32 @@ pages build to static files in `dist/`.
 
 ## Publishing from GitHub
 
-Cloud publishing is prepared. The Cloudflare connection and first live publish
-still need verification. See the shared [website publishing setup](https://github.com/smrik/websites).
+Cloudflare serves the portfolio while the laptop is off. Pushes and pull
+requests run checks only. The first live test of the new approval and recovery
+process is pending.
 
-After that setup, edit through a pull request. GitHub checks the site, and a merge
-to `main` publishes the tested build. The **Check and publish portfolio** workflow
-can also run manually on `main`. Pull requests and other branches do not publish.
-The publish job checks that the live `deployment.json` contains that exact commit
-SHA before it succeeds. A successful build alone does not prove a live update.
+1. Edit the site in GitHub and review the checks.
+2. After Patrik asks for a release, run `python3 tools/release.py patriksmid.com`
+   on Prestige from the private [websites repo](https://github.com/smrik/websites).
+   GitHub starts a new run on `main`, tests the site and builds it.
+3. Give Patrik the review link. His passkey approval in Patrik Approve signs
+   this repository, commit and run. Each new run needs a fresh approval.
+4. GitHub verifies the approval and records the previous Cloudflare version.
+   The same runner stages the tested build, switches traffic and checks the
+   live commit. Check the run summary for the result.
 
-The workflow needs the repository secret `CLOUDFLARE_API_TOKEN` and variable
-`CLOUDFLARE_ACCOUNT_ID`. Missing connection details stop publishing with a clear
-error. Keep credentials in GitHub settings, out of source files.
+The check reads `deployment.json` directly when accessible. If Cloudflare
+Access requests sign-in, it checks that login address and the existing Keydojo
+redirect on the same Worker. The redirect returns the public commit ID on a
+`HEAD /` request. The sign-in rules stay in force.
 
-Once the first publish succeeds, portfolio pages are served by Cloudflare while
-the laptop is off. These existing app routes continue to use their current origin:
+If the live check fails, the workflow restores the previous version while the
+failed release still controls traffic. If recovery is uncertain, check the
+active version in Cloudflare before retrying.
+
+## Routes
+
+These app routes continue to use their current origin:
 
 - `/flatbot` and `/flatbot/*`
 - `/hub` and `/hub/*`
@@ -49,13 +60,6 @@ npm run preview
 deployment safeguards. `npm run build` also builds the site on its own.
 `npm run dev -- --background` starts the development server. Use
 `npm run astro -- dev stop` to stop it.
-
-The lower-level `npm run deploy` command is the CI upload step. It runs only in
-the main-branch GitHub workflow. It requires the Cloudflare environment variables,
-`GITHUB_SHA`, and a matching
-`dist/deployment.json`. The GitHub workflow supplies these. It verifies the live
-commit after upload. Use the workflow for publishing so these inputs come from
-the same checked commit.
 
 ## Where to edit
 

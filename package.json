@@ -10,8 +10,7 @@
     "build": "astro build",
     "test": "node --test tests/*.test.mjs",
     "predeploy": "node ops/check-deployment.mjs",
-    "deploy": "wrangler deploy",
-    "postdeploy": "node ops/verify-deployment.mjs",
+    "deploy": "node ops/release.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },
